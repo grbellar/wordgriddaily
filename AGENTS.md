@@ -9,6 +9,15 @@ Default to using Bun instead of Node.js.
 - Use `bunx <package> <command>` instead of `npx <package> <command>`
 - Bun automatically loads .env, so don't use dotenv.
 
+## App overview (Boggler)
+
+- Entry points: `index.ts` (Bun server), `index.html` (UI).
+- Server: Bun.serve on port 3001, routes `"/"` and `"/api/validate"` (MW Collegiate API). API currently disabled in UI on release.
+- Env: `MW_API_KEY` (Merriam-Webster Collegiate). Add to `.env` when re-enabling validation.
+- UI: 4x4 grid, draggable selection with adjacency rules + undo by retrace; letters randomized on load.
+- Word display: shows current path letters; check/X status icon (API disabled).
+- Right-click cancels selection; context menu disabled.
+
 ## APIs
 
 - `Bun.serve()` supports WebSockets, HTTPS, and routes. Don't use `express`.

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>4x4 Grid</title>
+    <style>
+      html, body {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Helvetica Neue", Arial, sans-serif;
+        position: relative;
+      }
+
+      .board {
+        display: grid;
+        grid-template-columns: repeat(4, 72px);
+        grid-template-rows: repeat(4, 72px);
+        gap: 2px;
+        user-select: none;
+      }
+
+      .word-display {
+        position: absolute;
+        top: 20%;
+        left: 50%;
+        transform: translateX(-50%);
+        min-height: 40px;
+        min-width: 220px;
+        padding: 6px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        user-select: none;
+        font-size: 48px;
+        font-weight: 600;
+        letter-spacing: 4px;
+      }
+
+      .word-status {
+        display: inline-block;
+        font-size: 40px;
+        line-height: 1;
+      }
+
+      .word-status.valid {
+        color: #0a8a2a;
+      }
+
+      .word-status.invalid {
+        color: #c01818;
+      }
+
+      .cell {
+        border: 2px solid #000;
+        border-radius: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 36px;
+        font-weight: 600;
+      }
+
+      .cell.active {
+        background: #ddd;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="word-display" aria-live="polite">
+      <span class="word-text"></span>
+      <span class="word-status" aria-hidden="true"></span>
+    </div>
+    <div class="board" aria-label="4 by 4 grid">
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+      <div class="cell"></div>
+    </div>
+    <script>
+      const board = document.querySelector(".board");
+      const wordText = document.querySelector(".word-text");
+      const wordStatus = document.querySelector(".word-status");
+      let dragging = false;
+      let path = [];
+      let requestId = 0;
+      const cells = Array.from(board.querySelectorAll(".cell"));
+      const size = 4;
+
+      const letterBag =
+        "EEEEEEEEEEEEAAAAAAAAAIIIIIIIIONNNNNNRRRRRRTTTTTTLLLLSSSSUUUUDDDDGGGBBCCMMPPFFHHVVWWYYKJXQZ";
+
+      const assignLetters = (letters) => {
+        if (!Array.isArray(letters) || letters.length !== cells.length) {
+          return false;
+        }
+        cells.forEach((cell, index) => {
+          const letter = letters[index] ?? "";
+          cell.textContent = letter.toUpperCase();
+        });
+        return true;
+      };
+
+      const assignRandomLetters = () => {
+        const letters = Array.from({ length: cells.length }, () => {
+          return letterBag[Math.floor(Math.random() * letterBag.length)];
+        });
+        assignLetters(letters);
+      };
+
+      const loadBoard = async () => {
+        try {
+          const res = await fetch("/api/board");
+          if (!res.ok) throw new Error("board request failed");
+          const data = await res.json();
+          if (!assignLetters(data.letters)) {
+            assignRandomLetters();
+          }
+        } catch (error) {
+          console.error("Board load failed:", error);
+          assignRandomLetters();
+        }
+      };
+
+      cells.forEach((cell, index) => {
+        cell.dataset.row = String(Math.floor(index / size));
+        cell.dataset.col = String(index % size);
+      });
+
+      loadBoard();
+
+      const isAdjacent = (a, b) => {
+        const ar = Number(a.dataset.row);
+        const ac = Number(a.dataset.col);
+        const br = Number(b.dataset.row);
+        const bc = Number(b.dataset.col);
+        const dr = Math.abs(ar - br);
+        const dc = Math.abs(ac - bc);
+        return dr <= 1 && dc <= 1 && (dr + dc !== 0);
+      };
+
+      const clearHighlights = () => {
+        board.querySelectorAll(".cell.active").forEach((cell) => {
+          cell.classList.remove("active");
+        });
+        path = [];
+      };
+
+      const setStatus = (state) => {
+        wordStatus.classList.remove("valid", "invalid");
+        if (state === "valid") {
+          wordStatus.innerHTML = "&#10003;";
+          wordStatus.classList.add("valid");
+          return;
+        }
+        if (state === "invalid") {
+          wordStatus.innerHTML = "&#10007;";
+          wordStatus.classList.add("invalid");
+          return;
+        }
+        wordStatus.textContent = "";
+      };
+
+      const resetWordUI = () => {
+        wordText.textContent = "";
+        setStatus("");
+      };
+
+      const getCurrentWord = () => path.map((tile) => tile.textContent).join("");
+
+      const validateWord = async (word) => {
+        const currentId = ++requestId;
+        try {
+          const res = await fetch(`/api/validate?word=${encodeURIComponent(word)}`);
+          if (!res.ok) throw new Error("request failed");
+          const data = await res.json();
+          console.log("Dictionary response:", data);
+          if (currentId !== requestId) return;
+          setStatus(data.valid ? "valid" : "invalid");
+        } catch (error) {
+          console.error("Dictionary request failed:", error);
+          if (currentId !== requestId) return;
+          setStatus("invalid");
+        }
+      };
+
+      const isWithinInner = (cell, x, y) => {
+        const rect = cell.getBoundingClientRect();
+        const inset = Math.min(rect.width, rect.height) * 0.125;
+        return (
+          x >= rect.left + inset &&
+          x <= rect.right - inset &&
+          y >= rect.top + inset &&
+          y <= rect.bottom - inset
+        );
+      };
+
+      const handleCellEnter = (cell, x, y) => {
+        if (!cell || !cell.classList.contains("cell")) return;
+        if (!isWithinInner(cell, x, y)) return;
+        const lastIndex = path.length - 1;
+        const lastCell = path[lastIndex];
+        if (cell === lastCell) return;
+
+        const prevCell = path[lastIndex - 1];
+        if (prevCell && cell === prevCell) {
+          const removed = path.pop();
+          removed.classList.remove("active");
+          wordText.textContent = getCurrentWord();
+          return;
+        }
+
+        if (lastCell && !isAdjacent(lastCell, cell)) return;
+        if (path.includes(cell)) return;
+        path.push(cell);
+        cell.classList.add("active");
+        wordText.textContent = getCurrentWord();
+      };
+
+      board.addEventListener("pointerdown", (event) => {
+        const cell = event.target.closest(".cell");
+        if (!cell) return;
+        dragging = true;
+        clearHighlights();
+        resetWordUI();
+        handleCellEnter(cell, event.clientX, event.clientY);
+        board.setPointerCapture(event.pointerId);
+      });
+
+      board.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        dragging = false;
+        clearHighlights();
+        resetWordUI();
+      });
+
+      document.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+      });
+
+      const handlePointerMove = (event) => {
+        if (!dragging || (event.buttons & 1) !== 1) return;
+        const el = document.elementFromPoint(event.clientX, event.clientY);
+        const cell = el ? el.closest(".cell") : null;
+        handleCellEnter(cell, event.clientX, event.clientY);
+      };
+
+      board.addEventListener("pointermove", handlePointerMove);
+      document.addEventListener("pointermove", handlePointerMove);
+
+      const endDrag = () => {
+        if (!dragging) return;
+        const word = getCurrentWord();
+        dragging = false;
+        setStatus("");
+        clearHighlights();
+      };
+
+      board.addEventListener("pointerup", endDrag);
+      board.addEventListener("pointercancel", endDrag);
+      document.addEventListener("pointerup", endDrag);
+    </script>
+  </body>
+</html>

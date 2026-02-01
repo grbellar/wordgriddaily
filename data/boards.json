@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "generatedAt": null,
+    "minWords": 20,
+    "maxWords": 50,
+    "wordLengths": [3, 8],
+    "count": 0,
+    "attempts": 0
+  },
+  "boards": []
+}
